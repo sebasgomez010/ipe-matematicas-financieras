@@ -220,16 +220,4 @@ La API key del proveedor de IA (Groq u OpenAI) **no** va en la app: se guarda co
 
 El archivo [`.env.example`](.env.example) tiene la plantilla, sin valores reales.
 
----
-
-## Seguridad y datos personales
-
-- La calificación se calcula en el servidor; el navegador no recibe las respuestas correctas antes de enviar.
-- Cada acción valida el rol y la pertenencia a la clase.
-- A la IA solo se envía contexto pedagógico, sin datos que identifiquen al estudiante (Ley 1581 de 2012).
-- El webhook de n8n exige una clave compartida (`x-ipe-secret`).
-- Las claves y conexiones se configuran como variables de entorno, fuera del código.
-
----
-
 Proyecto académico · Universidad UNINPAHU · 2026
