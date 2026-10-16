@@ -1,0 +1,149 @@
+{
+  "name": "IPE - Recomendación de refuerzo",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ipe-recomendacion",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1",
+      "name": "Webhook IPE",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "ipe-recomendacion",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "IPE secret (x-ipe-secret)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Arma la petición para el modelo de IA a partir de lo que envía la plataforma IPE.\n// La plataforma NO envía nombre, correo ni identificación del estudiante.\n//\n// PROVEEDOR DE IA: cambia solo MODELO aquí y la URL del nodo \"Llamar IA\".\n//   Groq (gratis):  URL https://api.groq.com/openai/v1/chat/completions   MODELO 'openai/gpt-oss-120b'\n//   OpenAI (pago):  URL https://api.openai.com/v1/chat/completions        MODELO 'gpt-4o-mini'\nconst MODELO = 'openai/gpt-oss-120b';\n\nconst body = $json.body;\n\nconst estilos = {\n  visual: 'Aprende mejor con esquemas, tablas y líneas de tiempo. Usa una tabla o una línea de tiempo en texto.',\n  auditivo: 'Aprende mejor con explicaciones habladas paso a paso. Escribe como si lo explicaras en voz alta.',\n  ludico: 'Aprende mejor con retos. Termina con un mini reto numérico para que lo resuelva.',\n};\nconst estilo = estilos[body.learningStyle] || 'Estilo no definido: usa una explicación clara paso a paso.';\n\nconst fallas = (body.failedQuestions || [])\n  .map((q, i) =>\n    `${i + 1}. ${q.prompt}\\n   Respondió: ${q.selectedAnswer}\\n   Correcta: ${q.correctAnswer}\\n   Explicación del docente: ${q.explanation || 'N/A'}`)\n  .join('\\n');\n\nconst system = [\n  'Eres un tutor de Matemáticas Financieras para estudiantes universitarios en Colombia.',\n  'Escribe en español, con tono cercano y claro. Máximo 180 palabras.',\n  'Solo hablas del tema indicado; no inventes datos ni fórmulas fuera del programa.',\n  'No pongas calificaciones ni juicios sobre la persona.',\n  'Responde SOLO con JSON válido: {\"recommendation\": \"texto\"}.',\n].join(' ');\n\nconst user = [\n  `Tema: ${body.topic}`,\n  `Actividad: ${body.activityTitle} (${body.activityType === 'evaluation' ? 'evaluación' : 'actividad'})`,\n  `Puntaje obtenido: ${body.score}%`,\n  `Estilo de aprendizaje: ${estilo}`,\n  '',\n  'Preguntas que respondió mal:',\n  fallas || '(sin detalle)',\n  '',\n  'Escribe una recomendación de refuerzo: explica el concepto que falló, un ejemplo corto resuelto y qué repasar.',\n].join('\\n');\n\nreturn [{\n  json: {\n    requestId: body.requestId,\n    payload: {\n      model: MODELO,\n      temperature: 0.3,\n      max_tokens: 600,\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content: user },\n      ],\n    },\n  },\n}];"
+      },
+      "id": "a2",
+      "name": "Armar prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "a3",
+      "name": "Llamar IA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "API key IA (Authorization)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Valida la respuesta del modelo antes de devolverla a la plataforma.\n// Si algo viene mal, devuelve recommendation = null y la plataforma usa su texto de respaldo.\nconst content = $json.choices?.[0]?.message?.content;\n\nif (typeof content !== 'string' || content.trim() === '') {\n  return [{ json: { recommendation: null, error: 'La IA no respondió (revisa la pestaña Executions)' } }];\n}\n\n// Lo normal: el modelo responde {\"recommendation\": \"...\"}.\n// Si no respondió JSON válido, usamos el texto tal cual.\nlet recommendation = content.trim();\ntry {\n  const parsed = JSON.parse(content);\n  if (typeof parsed.recommendation === 'string') {\n    recommendation = parsed.recommendation.trim();\n  }\n} catch (error) {\n  // no era JSON: nos quedamos con el texto\n}\n\nif (recommendation.length < 20) {\n  return [{ json: { recommendation: null, error: 'Respuesta de IA demasiado corta' } }];\n}\n\nreturn [{ json: { recommendation: recommendation.slice(0, 4000) } }];"
+      },
+      "id": "a4",
+      "name": "Validar respuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "a5",
+      "name": "Responder a IPE",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook IPE": {
+      "main": [
+        [
+          {
+            "node": "Armar prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar prompt": {
+      "main": [
+        [
+          {
+            "node": "Llamar IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Llamar IA": {
+      "main": [
+        [
+          {
+            "node": "Validar respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar respuesta": {
+      "main": [
+        [
+          {
+            "node": "Responder a IPE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

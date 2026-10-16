@@ -1,0 +1,40 @@
+# Dependencias (se reinstalan con: pnpm install)
+node_modules/
+.pnpm-store/
+
+# Archivos generados por Next.js al compilar
+.next/
+out/
+build/
+next-env.d.ts
+*.tsbuildinfo
+
+# Variables de entorno: NUNCA subir claves ni contraseñas
+.env
+.env*.local
+.env.development
+.env.production
+# La plantilla sin valores reales sí se sube
+!.env.example
+
+# Logs
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Vercel
+.vercel/
+
+# Archivos internos del sandbox de v0
+__v0_runtime_loader.js
+__v0_devtools.tsx
+__v0_jsx-dev-runtime.ts
+.snowflake/
+.v0-trash/
