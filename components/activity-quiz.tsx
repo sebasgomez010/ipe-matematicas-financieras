@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { submitAttempt } from '@/app/actions/activities'
 import { Button } from '@/components/ui/button'
 
-// Solo lo que el estudiante necesita ver: SIN la respuesta correcta.
+// Sin la respuesta correcta
 export type QuizQuestion = {
   id: number
   prompt: string
@@ -37,7 +37,6 @@ export function ActivityQuiz({ activityId, questions }: { activityId: number; qu
         setError(result.error)
         return
       }
-      // Recargar la página para mostrar el resultado guardado en el servidor.
       setAnswers({})
       router.refresh()
       window.scrollTo({ top: 0, behavior: 'smooth' })

@@ -1,12 +1,10 @@
 import { betterAuth } from 'better-auth'
 import { pool } from '@/lib/db'
 
-// Orígenes (dirección + puerto) desde los que se permite iniciar sesión.
-// Better Auth rechaza las peticiones que vienen de un origen que no esté en esta lista.
+// Better Auth rechaza peticiones de orígenes que no estén aquí
 function getTrustedOrigins() {
   const origins: string[] = []
 
-  // La URL configurada en .env.local (por ejemplo http://172.16.50.87:3000)
   if (process.env.BETTER_AUTH_URL) {
     origins.push(process.env.BETTER_AUTH_URL)
   }
@@ -15,7 +13,7 @@ function getTrustedOrigins() {
     origins.push('http://localhost:3000')
   }
 
-  // Vercel (producción y previews)
+  // Vercel
   if (process.env.VERCEL_URL) {
     origins.push(`https://${process.env.VERCEL_URL}`)
   }
@@ -57,8 +55,5 @@ export const auth = betterAuth({
     expiresIn: 60 * 60 * 24 * 7,
     updateAge: 60 * 60 * 24,
   },
-  // Nota: se quitó el bloque "advanced.defaultCookieAttributes" que tenía v0.
-  // Ese bloque marcaba las cookies como "secure", y los navegadores NO guardan
-  // cookies "secure" cuando se entra por http://IP (sin https), así que el login fallaba.
-  // Better Auth ya decide solo: cookies seguras con https, normales con http.
+  // No forzar cookies secure: con http://IP el navegador no las guarda y el login falla
 })

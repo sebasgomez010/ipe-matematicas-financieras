@@ -1,4 +1,4 @@
--- Tablas que usa Better Auth (login)
+-- Tablas de Better Auth
 CREATE TABLE IF NOT EXISTS "user" (
   "id"            TEXT PRIMARY KEY,
   "name"          TEXT NOT NULL,

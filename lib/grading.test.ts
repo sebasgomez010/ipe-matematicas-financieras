@@ -1,5 +1,3 @@
-// Pruebas unitarias de la calificación automática.
-// Ejecutar con: pnpm test
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { findUnansweredQuestions, gradeAnswers } from './grading.ts'

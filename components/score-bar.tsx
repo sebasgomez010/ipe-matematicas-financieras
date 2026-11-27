@@ -1,7 +1,5 @@
 import { PASSING_SCORE } from '@/lib/topics'
 
-// Barra horizontal simple para mostrar un porcentaje (0 a 100).
-// Verde (primary) si alcanza la nota mínima, rojo si está por debajo.
 export function ScoreBar({ score, label }: { score: number | null; label?: string }) {
   if (score === null) {
     return <p className="text-xs text-muted-foreground">Sin intentos</p>

@@ -22,7 +22,7 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
   if (!detail) notFound()
   const { cls, students, activities, isTeacher } = detail
 
-  // Progreso: el docente ve el de toda la clase; el estudiante solo el suyo.
+  // El docente ve toda la clase, el estudiante solo lo suyo
   let classProgress = null
   let myProgress = null
   if (isTeacher) {
@@ -220,7 +220,6 @@ export default async function ClassPage({ params }: { params: Promise<{ id: stri
   )
 }
 
-// Promedio y avance de un estudiante en la lista de la clase (vista docente).
 function StudentAverage({
   studentId,
   rows,

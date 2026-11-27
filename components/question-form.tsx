@@ -12,12 +12,10 @@ type State = { error?: string; ok?: boolean } | null
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D']
 
-// Formulario para que el docente agregue una pregunta de selección múltiple.
 export function QuestionForm({ activityId }: { activityId: number }) {
   const formRef = useRef<HTMLFormElement>(null)
   const [state, action, pending] = useActionState<State, FormData>(async (_prev, fd) => addQuestion(fd), null)
 
-  // Limpiar el formulario cuando la pregunta se guardó bien.
   useEffect(() => {
     if (state?.ok && formRef.current) {
       formRef.current.reset()

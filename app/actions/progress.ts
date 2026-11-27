@@ -1,23 +1,33 @@
 'use server'
 
-// Consultas de progreso (Fase 3). La lógica de cálculo vive en lib/progress.ts;
-// aquí solo se leen los datos de la base de datos y se validan permisos.
-
 import { db } from '@/lib/db'
 import { activities, attempts, classes, enrollments, questions, recommendations, user } from '@/lib/db/schema'
 import { requireUser } from '@/lib/session'
 import { getLatestScoreByActivity, overallAverage, summarizeByTopic } from '@/lib/progress'
 import type { ProgressAttempt } from '@/lib/progress'
-import { PASSING_SCORE } from '@/lib/topics'
-import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import {
+  buildScoreTimeline,
+  buildTeacherKpis,
+  countLearningStyles,
+  getStudentsNeedingSupport,
+  summarizeClass,
+  summarizeStudent,
+} from '@/lib/dashboard'
+import type { ClassAttempt, ClassStudent, TimelineAttempt } from '@/lib/dashboard'
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm'
 
-// Actividades de la clase que ya tienen al menos una pregunta.
-// (Una actividad sin preguntas no se puede resolver, así que no cuenta para el progreso.)
+// Solo cuentan las actividades que tienen preguntas, las demás no se pueden resolver.
 async function getGradableActivities(classId: number) {
+  return getGradableActivitiesInClasses([classId])
+}
+
+async function getGradableActivitiesInClasses(classIds: number[]) {
+  if (classIds.length === 0) return []
+
   const classActivities = await db
-    .select({ id: activities.id, topic: activities.topic })
+    .select({ id: activities.id, topic: activities.topic, title: activities.title })
     .from(activities)
-    .where(eq(activities.classId, classId))
+    .where(inArray(activities.classId, classIds))
 
   if (classActivities.length === 0) return []
 
@@ -31,9 +41,7 @@ async function getGradableActivities(classId: number) {
   return classActivities.filter((a) => withQuestions.has(a.id))
 }
 
-// ---------------------------------------------------------------------------
 // Vista del estudiante
-// ---------------------------------------------------------------------------
 
 export async function getStudentClassProgress(classId: number) {
   const student = await requireUser(['student'])
@@ -79,9 +87,7 @@ export async function getStudentClassProgress(classId: number) {
   }
 }
 
-// ---------------------------------------------------------------------------
 // Vista del docente
-// ---------------------------------------------------------------------------
 
 export async function getClassProgress(classId: number) {
   const teacher = await requireUser(['teacher', 'admin'])
@@ -90,8 +96,8 @@ export async function getClassProgress(classId: number) {
   if (!cls) return null
   if (cls.teacherId !== teacher.id && teacher.role !== 'admin') return null
 
-  const students = await db
-    .select({ id: user.id, name: user.name })
+  const students: ClassStudent[] = await db
+    .select({ id: user.id, name: user.name, learningStyle: user.learningStyle })
     .from(enrollments)
     .innerJoin(user, eq(enrollments.studentId, user.id))
     .where(eq(enrollments.classId, classId))
@@ -100,7 +106,7 @@ export async function getClassProgress(classId: number) {
   const gradable = await getGradableActivities(classId)
   const activityIds = gradable.map((a) => a.id)
 
-  let allAttempts: (ProgressAttempt & { studentId: string })[] = []
+  let allAttempts: ClassAttempt[] = []
   if (activityIds.length > 0) {
     allAttempts = await db
       .select({
@@ -113,48 +119,132 @@ export async function getClassProgress(classId: number) {
       .where(inArray(attempts.activityId, activityIds))
   }
 
-  // Resumen por estudiante
-  const studentRows = []
-  // Acumulado por tema para toda la clase
-  const topicTotals: Record<string, { sum: number; count: number; struggling: number }> = {}
+  const summary = summarizeClass(students, gradable, allAttempts)
 
-  for (const student of students) {
-    const own = allAttempts.filter((a) => a.studentId === student.id)
-    const latest = getLatestScoreByActivity(own)
+  return { students: summary.students, topics: summary.topics, gradableCount: gradable.length }
+}
 
-    studentRows.push({
-      id: student.id,
-      name: student.name,
-      completed: Object.keys(latest).length,
-      total: gradable.length,
-      average: overallAverage(own),
+// Dashboards
+
+// Incluye todas las clases del estudiante.
+export async function getStudentDashboard() {
+  const student = await requireUser(['student'])
+
+  const enrolledRows = await db
+    .select({ classId: enrollments.classId })
+    .from(enrollments)
+    .where(eq(enrollments.studentId, student.id))
+  const classIds = enrolledRows.map((row) => row.classId)
+
+  const gradable = await getGradableActivitiesInClasses(classIds)
+  const activityIds = gradable.map((a) => a.id)
+
+  let studentAttempts: ProgressAttempt[] = []
+  let recommendationCount = 0
+
+  if (activityIds.length > 0) {
+    studentAttempts = await db
+      .select({ activityId: attempts.activityId, score: attempts.score, createdAt: attempts.createdAt })
+      .from(attempts)
+      .where(and(eq(attempts.studentId, student.id), inArray(attempts.activityId, activityIds)))
+
+    const [countRow] = await db
+      .select({ total: count() })
+      .from(recommendations)
+      .where(and(eq(recommendations.studentId, student.id), inArray(recommendations.activityId, activityIds)))
+    recommendationCount = countRow?.total ?? 0
+  }
+
+  const titleById: Record<number, string> = {}
+  for (const activity of gradable) {
+    titleById[activity.id] = activity.title
+  }
+
+  const timelineAttempts: TimelineAttempt[] = []
+  for (const attempt of studentAttempts) {
+    timelineAttempts.push({
+      activityTitle: titleById[attempt.activityId] ?? 'Actividad',
+      score: attempt.score,
+      createdAt: attempt.createdAt,
     })
+  }
 
-    const byTopic = summarizeByTopic(gradable, own)
-    for (const row of byTopic) {
-      if (row.averageScore === null) continue
+  return {
+    summary: summarizeStudent(gradable, studentAttempts),
+    timeline: buildScoreTimeline(timelineAttempts),
+    totalAttempts: studentAttempts.length,
+    recommendationCount: recommendationCount,
+  }
+}
 
-      if (!topicTotals[row.topic]) {
-        topicTotals[row.topic] = { sum: 0, count: 0, struggling: 0 }
-      }
-      topicTotals[row.topic].sum = topicTotals[row.topic].sum + row.averageScore
-      topicTotals[row.topic].count = topicTotals[row.topic].count + 1
-      if (row.averageScore < PASSING_SCORE) {
-        topicTotals[row.topic].struggling = topicTotals[row.topic].struggling + 1
-      }
+// classId es opcional para filtrar una sola clase. El admin ve todas.
+export async function getTeacherDashboard(classId: number | null) {
+  const teacher = await requireUser(['teacher', 'admin'])
+
+  let teacherClasses = await db
+    .select({ id: classes.id, name: classes.name, group: classes.group })
+    .from(classes)
+    .where(eq(classes.teacherId, teacher.id))
+    .orderBy(asc(classes.name))
+
+  if (teacher.role === 'admin') {
+    teacherClasses = await db
+      .select({ id: classes.id, name: classes.name, group: classes.group })
+      .from(classes)
+      .orderBy(asc(classes.name))
+  }
+
+  // Si la clase no es del docente se ignora el filtro
+  let selectedClassId: number | null = null
+  let classIds = teacherClasses.map((c) => c.id)
+  if (classId !== null && classIds.includes(classId)) {
+    selectedClassId = classId
+    classIds = [classId]
+  }
+
+  // Un estudiante puede estar en varias clases, se cuenta una sola vez
+  let students: ClassStudent[] = []
+  if (classIds.length > 0) {
+    const enrolled = await db
+      .select({ id: user.id, name: user.name, learningStyle: user.learningStyle })
+      .from(enrollments)
+      .innerJoin(user, eq(enrollments.studentId, user.id))
+      .where(inArray(enrollments.classId, classIds))
+      .orderBy(asc(user.name))
+
+    const seen = new Set<string>()
+    for (const row of enrolled) {
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      students.push(row)
     }
   }
 
-  const topicRows = []
-  for (const topic of Object.keys(topicTotals).sort()) {
-    const totals = topicTotals[topic]
-    topicRows.push({
-      topic,
-      average: Math.round(totals.sum / totals.count),
-      studentsWithData: totals.count,
-      struggling: totals.struggling,
-    })
+  const gradable = await getGradableActivitiesInClasses(classIds)
+  const activityIds = gradable.map((a) => a.id)
+
+  let allAttempts: ClassAttempt[] = []
+  if (activityIds.length > 0) {
+    allAttempts = await db
+      .select({
+        studentId: attempts.studentId,
+        activityId: attempts.activityId,
+        score: attempts.score,
+        createdAt: attempts.createdAt,
+      })
+      .from(attempts)
+      .where(inArray(attempts.activityId, activityIds))
   }
 
-  return { students: studentRows, topics: topicRows, gradableCount: gradable.length }
+  const summary = summarizeClass(students, gradable, allAttempts)
+
+  return {
+    classes: teacherClasses,
+    selectedClassId: selectedClassId,
+    gradableCount: gradable.length,
+    kpis: buildTeacherKpis(summary.students),
+    topics: summary.topics,
+    studentsNeedingSupport: getStudentsNeedingSupport(summary.students),
+    learningStyles: countLearningStyles(students),
+  }
 }

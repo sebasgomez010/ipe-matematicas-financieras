@@ -25,14 +25,16 @@ La automatización de las recomendaciones se hace con **n8n**, conectado a un mo
 - Unirse a una clase con un código.
 - Resolver actividades (varios intentos) y evaluaciones (un solo intento), con calificación automática.
 - Ver su resultado, las respuestas correctas y la explicación del docente.
-- Recibir una recomendación de refuerzo con IA cuando la nota es menor a 70 %.
+- Recibir una recomendación de refuerzo con IA cuando la nota es menor a 70 %, con **videos de YouTube** sobre el tema que falló.
 - Ver su progreso por tema y su historial de intentos.
+- **Dashboard personal**: promedio general, evolución de sus notas, promedio por tema y temas por reforzar.
 
 **Docente**
 - Crear clases y compartir el código de inscripción.
 - Crear actividades y evaluaciones por tema.
 - Agregar preguntas de selección múltiple (2 a 4 opciones) con explicación.
 - Ver los resultados de cada estudiante y el progreso de la clase por tema, incluyendo cuántos estudiantes tienen dificultad.
+- **Dashboard del docente** (filtrable por clase): indicadores, promedio por tema, distribución de estilos de aprendizaje y estudiantes que necesitan apoyo.
 
 **Administrador**
 - Ver usuarios y clases, y cambiar el rol de los usuarios.
@@ -44,6 +46,8 @@ La automatización de las recomendaciones se hace con **n8n**, conectado a un mo
 | Componente | Tecnología |
 | Framework web (frontend + backend) | [Next.js 16](https://nextjs.org/) (App Router, Server Actions) con React 19 y TypeScript |
 | Estilos e interfaz | Tailwind CSS 4, componentes shadcn/ui sobre Base UI, íconos Lucide |
+| Gráficas de los dashboards | [Recharts](https://recharts.org/) |
+| Videos | [YouTube Data API v3](https://developers.google.com/youtube/v3) (gratis, llamada desde n8n) |
 | Base de datos | PostgreSQL (alojado en [Neon](https://neon.tech/)) |
 | Acceso a datos (ORM) | Drizzle ORM con el driver `pg` |
 | Autenticación | Better Auth (correo y contraseña, sesiones con cookie) |
@@ -85,8 +89,8 @@ flowchart LR
 1. El estudiante envía sus respuestas.
 2. El servidor valida el acceso, **califica en el servidor** y guarda el intento con sus respuestas en una transacción.
 3. Si la nota es menor a 70 %, se crea una recomendación en estado `pending` y se envía a n8n **solo el contexto pedagógico**: tema, puntaje, estilo de aprendizaje y preguntas falladas. **No se envían nombre, correo ni identificación del estudiante.**
-4. n8n arma el prompt, llama al modelo de IA, valida la respuesta y la devuelve.
-5. La app guarda la recomendación como `ready`. Si n8n o la IA fallan, guarda un **texto de respaldo** construido con las explicaciones del docente (`fallback`), registra el error y el estudiante puede volver a pedirla.
+4. n8n arma el prompt, llama al modelo de IA y valida la respuesta. La IA también propone una búsqueda corta (`videoSearch`); n8n la usa para pedir 3 videos reales a la API de YouTube. **A la IA no se le piden enlaces** porque suele inventarlos.
+5. La app guarda la recomendación como `ready`, con sus videos. Si n8n o la IA fallan, guarda un **texto de respaldo** construido con las explicaciones del docente (`fallback`), registra el error y el estudiante puede volver a pedirla. Sin videos, la tarjeta igual muestra el botón **Buscar videos en YouTube**.
 
 ### Modelo de datos
 
@@ -117,11 +121,14 @@ app/
   learning-test/    Test de estilo de aprendizaje
   sign-in/ sign-up/ Autenticación
 components/         Componentes de interfaz
+  dashboard/        Indicadores y gráficas de los dashboards
 lib/
   db/schema.ts      Definición de tablas (Drizzle)
   auth.ts           Configuración de Better Auth
   grading.ts        Calificación automática
   progress.ts       Indicadores de progreso
+  dashboard.ts      Cálculos de los dashboards (estudiante y docente)
+  youtube.ts        Validación de videos y enlaces de YouTube
   recommendations.ts  Llamada a n8n y texto de respaldo
   *.test.ts         Pruebas unitarias
 scripts/            Scripts SQL para crear las tablas
@@ -150,12 +157,14 @@ Ejecutar los scripts en este orden, en el *SQL Editor* de Neon o con `psql`:
 | Script | Cuándo |
 | `scripts/001-tablas-base.sql` | Solo si la base de datos está vacía: usuarios, sesiones, clases y actividades |
 | `scripts/002-actividades-progreso-recomendaciones.sql` | Siempre: preguntas, intentos, respuestas y recomendaciones |
+| `scripts/003-videos-recomendaciones.sql` | Siempre, después de 002: videos de YouTube en las recomendaciones |
 
 Ejemplo con PostgreSQL local:
 ```bash
 psql -U postgres -c "CREATE DATABASE ipe"
 psql -U postgres -d ipe -f scripts/001-tablas-base.sql
 psql -U postgres -d ipe -f scripts/002-actividades-progreso-recomendaciones.sql
+psql -U postgres -d ipe -f scripts/003-videos-recomendaciones.sql
 ```
 
 ### 3. Configurar las variables de entorno
@@ -189,6 +198,13 @@ pnpm test
    | Credencial | Nodo | Name | Value |
    | IPE secret | Webhook IPE | `x-ipe-secret` | el mismo valor de `N8N_WEBHOOK_SECRET` |
    | Groq | Llamar IA | `Authorization` | `Bearer <API key de Groq>` |
+
+   Y una credencial de tipo **Query Auth** para los videos:
+
+   | Credencial | Nodo | Name | Value |
+   | YouTube | Buscar en YouTube | `key` | API key de YouTube Data API v3 |
+
+   Para obtener la API key (gratis): en [Google Cloud Console](https://console.cloud.google.com/) crear un proyecto → *APIs y servicios* → habilitar **YouTube Data API v3** → *Credenciales* → *Crear credencial* → *Clave de API*. La cuota gratuita es de 10.000 unidades diarias y cada búsqueda gasta 100, o sea unas **100 recomendaciones con video al día**. Si no se configura, o se acaba la cuota, la recomendación llega sin videos y la app muestra el botón de búsqueda.
 
 4. Guardar y presionar **Publish**.
 5. Copiar la *Production URL* del nodo **Webhook IPE** en `N8N_WEBHOOK_URL` y reiniciar `pnpm dev`.

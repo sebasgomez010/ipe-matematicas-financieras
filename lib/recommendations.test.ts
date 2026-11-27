@@ -1,8 +1,6 @@
-// Pruebas unitarias de la validación de respuestas de n8n y del texto de respaldo.
-// Ejecutar con: pnpm test
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { buildFallback, extractRecommendationText } from './recommendations.ts'
+import { buildFallback, extractRecommendationText, generateRecommendation } from './recommendations.ts'
 
 test('acepta { recommendation } y también [{ recommendation }]', () => {
   const text = 'Repasa la fórmula del interés simple con un ejemplo.'
@@ -37,4 +35,41 @@ test('el respaldo usa las explicaciones del docente y no lanza error', () => {
   assert.match(result.content, /Respuesta correcta: b/)
   assert.match(result.content, /Porque sí/)
   assert.match(result.content, /voz alta/)
+  assert.deepEqual(result.videos, [])
+  assert.match(result.videoSearch, /Interés simple/)
+})
+
+test('generateRecommendation guarda los videos que devuelve n8n', async () => {
+  const originalFetch = globalThis.fetch
+  process.env.N8N_WEBHOOK_URL = 'http://n8n.test/webhook'
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify([
+        {
+          recommendation: 'Repasa la fórmula del interés compuesto con un ejemplo.',
+          videoSearch: 'interés compuesto ejemplo',
+          videos: [{ id: 'AAAAAAAAAAA', title: 'Video 1', channel: 'Canal' }, { id: 'malo' }],
+        },
+      ]),
+      { status: 200 },
+    )) as typeof fetch
+
+  try {
+    const result = await generateRecommendation({
+      requestId: 2,
+      topic: 'Interés compuesto',
+      activityTitle: 'Taller 2',
+      activityType: 'activity',
+      learningStyle: 'visual',
+      score: 50,
+      failedQuestions: [],
+    })
+    assert.equal(result.status, 'ready')
+    assert.equal(result.videos.length, 1)
+    assert.equal(result.videos[0].id, 'AAAAAAAAAAA')
+    assert.equal(result.videoSearch, 'interés compuesto ejemplo')
+  } finally {
+    globalThis.fetch = originalFetch
+    delete process.env.N8N_WEBHOOK_URL
+  }
 })

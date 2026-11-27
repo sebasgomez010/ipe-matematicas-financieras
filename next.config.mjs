@@ -6,9 +6,7 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
-  // Direcciones IP desde las que otras personas pueden abrir la app en modo desarrollo (pnpm dev).
-  // Sin esto, Next bloquea los archivos JavaScript y los botones no funcionan.
-  // Si cambia la IP de tu PC (ipconfig), actualízala aquí y reinicia el servidor.
+  // IP del PC para abrir la app desde otros equipos en pnpm dev (cambiarla si cambia la IP)
   allowedDevOrigins: ['172.16.50.87'],
 }
 

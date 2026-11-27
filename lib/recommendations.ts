@@ -1,22 +1,9 @@
-// Fase 4: pedir una recomendación de refuerzo a n8n (que a su vez llama a OpenAI).
-//
-// Flujo:
-//   1. El backend arma un contexto PEDAGÓGICO (sin nombre, correo ni id del estudiante).
-//   2. Lo envía por POST al webhook de n8n.
-//   3. n8n llama a la IA y responde { "recommendation": "..." }.
-//   4. Si algo falla (sin configuración, timeout, error, respuesta inválida)
-//      se devuelve un texto de RESPALDO para que el estudiante nunca se quede sin ayuda.
-//
-// Variables de entorno (ver .env.example):
-//   N8N_WEBHOOK_URL     URL del webhook de n8n (Production URL)
-//   N8N_WEBHOOK_SECRET  clave compartida que n8n valida en el header "x-ipe-secret"
-
 import type { LearningStyle, RecommendationStatus } from '@/lib/db/schema'
+import { defaultVideoSearch, extractVideoSearch, extractVideos } from './youtube.ts'
+import type { RecommendationVideo } from './youtube.ts'
 
-// Tiempo máximo de espera a n8n antes de usar el respaldo.
 const REQUEST_TIMEOUT_MS = 20000
 
-// Límites para validar el texto que devuelve la IA.
 const MIN_LENGTH = 20
 const MAX_LENGTH = 4000
 
@@ -28,9 +15,9 @@ export type FailedQuestion = {
   explanation: string | null
 }
 
-// Todo lo que se envía a n8n. NO incluir datos personales aquí.
+// Lo que se manda a n8n. Sin datos personales.
 export type RecommendationRequest = {
-  requestId: number // id de la recomendación, sirve para rastrear errores en n8n
+  requestId: number // id de la recomendación, para rastrear en n8n
   topic: string
   activityTitle: string
   activityType: 'activity' | 'evaluation'
@@ -43,9 +30,11 @@ export type RecommendationResult = {
   status: RecommendationStatus
   content: string
   errorMessage: string | null
+  videos: RecommendationVideo[]
+  videoSearch: string
 }
 
-// Llama a n8n y SIEMPRE devuelve un resultado (nunca lanza error).
+// Nunca lanza error: si n8n falla devuelve el texto de respaldo
 export async function generateRecommendation(input: RecommendationRequest): Promise<RecommendationResult> {
   const webhookUrl = process.env.N8N_WEBHOOK_URL
 
@@ -75,21 +64,24 @@ export async function generateRecommendation(input: RecommendationRequest): Prom
       return buildFallback(input, 'La respuesta de n8n no tiene el formato esperado.')
     }
 
-    return { status: 'ready', content: text, errorMessage: null }
+    // Los videos son opcionales
+    const body = unwrapBody(data) as { videos?: unknown; videoSearch?: unknown }
+    const videos = extractVideos(body.videos)
+
+    let videoSearch = extractVideoSearch(body.videoSearch)
+    if (!videoSearch) {
+      videoSearch = defaultVideoSearch(input.topic)
+    }
+
+    return { status: 'ready', content: text, errorMessage: null, videos: videos, videoSearch: videoSearch }
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error desconocido'
     return buildFallback(input, `No se pudo contactar a n8n: ${message}`)
   }
 }
 
-// Valida la respuesta de n8n. Debe ser { recommendation: string } con un largo razonable.
-// n8n a veces envuelve la respuesta en un arreglo, por eso se revisan ambos casos.
 export function extractRecommendationText(data: unknown): string | null {
-  let body = data
-
-  if (Array.isArray(body)) {
-    body = body[0]
-  }
+  const body = unwrapBody(data)
 
   if (!body || typeof body !== 'object') {
     return null
@@ -108,8 +100,22 @@ export function extractRecommendationText(data: unknown): string | null {
   return text
 }
 
-// Texto de respaldo cuando n8n/IA no está disponible.
-// Usa las explicaciones que escribió el docente en cada pregunta fallada.
+// n8n a veces responde [{ ... }] en vez de { ... }
+function unwrapBody(data: unknown): object {
+  let body = data
+
+  if (Array.isArray(body)) {
+    body = body[0]
+  }
+
+  if (!body || typeof body !== 'object') {
+    return {}
+  }
+
+  return body
+}
+
+// Se arma con las explicaciones que puso el docente en cada pregunta
 export function buildFallback(input: RecommendationRequest, errorMessage: string): RecommendationResult {
   const lines: string[] = []
 
@@ -127,7 +133,13 @@ export function buildFallback(input: RecommendationRequest, errorMessage: string
   lines.push('')
   lines.push(styleTip(input.learningStyle))
 
-  return { status: 'fallback', content: lines.join('\n'), errorMessage }
+  return {
+    status: 'fallback',
+    content: lines.join('\n'),
+    errorMessage: errorMessage,
+    videos: [],
+    videoSearch: defaultVideoSearch(input.topic),
+  }
 }
 
 function styleTip(style: LearningStyle | null): string {

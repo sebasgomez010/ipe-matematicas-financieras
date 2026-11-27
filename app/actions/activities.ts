@@ -1,10 +1,5 @@
 'use server'
 
-// Acciones de servidor de la Fase 3 y 4:
-//  - El docente agrega / elimina preguntas de una actividad.
-//  - El estudiante resuelve la actividad y se califica automáticamente.
-//  - Si la nota es baja se pide una recomendación de refuerzo a n8n.
-
 import { db } from '@/lib/db'
 import {
   activities,
@@ -27,12 +22,9 @@ import { revalidatePath } from 'next/cache'
 
 type CurrentUser = Awaited<ReturnType<typeof requireUser>>
 
-// ---------------------------------------------------------------------------
 // Permisos
-// ---------------------------------------------------------------------------
 
-// Busca la actividad y su clase, y dice si el usuario es docente de esa clase
-// o estudiante inscrito. Devuelve null si no tiene acceso.
+// Devuelve null si el usuario no es el docente ni un estudiante inscrito
 async function loadActivityWithAccess(activityId: number, current: CurrentUser) {
   const [activity] = await db.select().from(activities).where(eq(activities.id, activityId))
   if (!activity) return null
@@ -54,9 +46,7 @@ async function loadActivityWithAccess(activityId: number, current: CurrentUser) 
   return { activity, cls, isTeacher: false }
 }
 
-// ---------------------------------------------------------------------------
-// Lectura de datos para la página /activities/[id]
-// ---------------------------------------------------------------------------
+// Datos para /activities/[id]
 
 export async function getActivityPageData(activityId: number) {
   const current = await requireUser()
@@ -78,7 +68,6 @@ export async function getActivityPageData(activityId: number) {
   return { ...access, current, questions: questionRows, results: null, student }
 }
 
-// Resultados de todos los estudiantes de la clase en esta actividad (vista docente).
 async function getTeacherResults(activityId: number, classId: number) {
   const students = await db
     .select({ id: user.id, name: user.name })
@@ -105,7 +94,6 @@ async function getTeacherResults(activityId: number, classId: number) {
   return results
 }
 
-// Intentos del estudiante, detalle del último intento y su recomendación.
 async function getStudentActivityData(activityId: number, studentId: string) {
   const history = await db
     .select()
@@ -132,9 +120,7 @@ async function getStudentActivityData(activityId: number, studentId: string) {
   return { history, lastAttempt, lastAnswers, recommendation: recommendation ?? null }
 }
 
-// ---------------------------------------------------------------------------
 // Docente: preguntas
-// ---------------------------------------------------------------------------
 
 export async function addQuestion(formData: FormData) {
   const teacher = await requireUser(['teacher', 'admin'])
@@ -146,8 +132,7 @@ export async function addQuestion(formData: FormData) {
   if (!activityId) return { error: 'Actividad inválida.' }
   if (!prompt) return { error: 'Escribe el enunciado de la pregunta.' }
 
-  // Leer las 4 opciones del formulario y quedarnos solo con las que tienen texto.
-  // Guardamos la posición original para saber cuál era la correcta.
+  // Se guarda la posición original para no perder cuál era la correcta
   const options: string[] = []
   let correctOption = -1
   for (let i = 0; i < 4; i++) {
@@ -166,7 +151,6 @@ export async function addQuestion(formData: FormData) {
   const access = await loadActivityWithAccess(activityId, teacher)
   if (!access || !access.isTeacher) return { error: 'Sin permiso.' }
 
-  // La nueva pregunta va al final de la lista.
   const existing = await db
     .select({ id: questions.id })
     .from(questions)
@@ -185,7 +169,7 @@ export async function addQuestion(formData: FormData) {
   return { ok: true }
 }
 
-// Se usa directamente como action de un <form>, por eso no devuelve nada.
+// Se usa como action de un <form>, por eso no retorna nada
 export async function deleteQuestion(formData: FormData): Promise<void> {
   const teacher = await requireUser(['teacher', 'admin'])
   const questionId = Number(formData.get('questionId'))
@@ -201,9 +185,7 @@ export async function deleteQuestion(formData: FormData): Promise<void> {
   revalidatePath(`/activities/${question.activityId}`)
 }
 
-// ---------------------------------------------------------------------------
-// Estudiante: enviar respuestas
-// ---------------------------------------------------------------------------
+// Estudiante
 
 export async function submitAttempt(activityId: number, answers: StudentAnswers) {
   const student = await requireUser(['student'])
@@ -219,7 +201,7 @@ export async function submitAttempt(activityId: number, answers: StudentAnswers)
 
   if (questionRows.length === 0) return { error: 'Esta actividad aún no tiene preguntas.' }
 
-  // Las evaluaciones solo permiten un intento.
+  // Las evaluaciones son de un solo intento
   if (access.activity.type === 'evaluation') {
     const [previous] = await db
       .select({ id: attempts.id })
@@ -231,10 +213,10 @@ export async function submitAttempt(activityId: number, answers: StudentAnswers)
   const missing = findUnansweredQuestions(questionRows, answers)
   if (missing.length > 0) return { error: 'Responde todas las preguntas antes de enviar.' }
 
-  // La nota se calcula SIEMPRE en el servidor, nunca en el navegador.
+  // La nota se calcula en el servidor
   const result = gradeAnswers(questionRows, answers)
 
-  // Guardar el intento y sus respuestas juntos: si algo falla no queda a medias.
+  // Transacción para que el intento no quede a medias
   const attemptId = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(attempts)
@@ -258,7 +240,6 @@ export async function submitAttempt(activityId: number, answers: StudentAnswers)
     return created.id
   })
 
-  // Regla de recomendación: solo si la nota es menor a la nota mínima.
   if (result.score < PASSING_SCORE) {
     await createRecommendation(attemptId)
   }
@@ -268,11 +249,9 @@ export async function submitAttempt(activityId: number, answers: StudentAnswers)
   return { ok: true, score: result.score }
 }
 
-// ---------------------------------------------------------------------------
-// Recomendaciones (Fase 4)
-// ---------------------------------------------------------------------------
+// Recomendaciones
 
-// Arma el contexto pedagógico del intento (sin datos personales).
+// No se mandan datos personales del estudiante, solo lo del intento
 async function buildRecommendationContext(attemptId: number) {
   const [attempt] = await db.select().from(attempts).where(eq(attempts.id, attemptId))
   if (!attempt) return null
@@ -324,7 +303,7 @@ async function createRecommendation(attemptId: number) {
   const context = await buildRecommendationContext(attemptId)
   if (!context) return
 
-  // 1. Guardar primero como "pending" para dejar rastro aunque n8n falle.
+  // Se guarda como pending antes de llamar a n8n por si falla
   const [created] = await db
     .insert(recommendations)
     .values({
@@ -343,7 +322,6 @@ async function requestAndSaveRecommendation(
   recommendationId: number,
   context: NonNullable<Awaited<ReturnType<typeof buildRecommendationContext>>>,
 ) {
-  // 2. Pedir la recomendación a n8n (si falla, devuelve un texto de respaldo).
   const result = await generateRecommendation({
     requestId: recommendationId,
     topic: context.topic,
@@ -355,23 +333,23 @@ async function requestAndSaveRecommendation(
   })
 
   if (result.errorMessage) {
-    // Queda en los logs del servidor para poder revisar la incidencia.
     console.error(`[recomendacion ${recommendationId}] ${result.errorMessage}`)
   }
 
-  // 3. Guardar el resultado.
   await db
     .update(recommendations)
     .set({
       status: result.status,
       content: result.content,
       errorMessage: result.errorMessage,
+      videos: result.videos,
+      videoSearch: result.videoSearch,
       updatedAt: new Date(),
     })
     .where(eq(recommendations.id, recommendationId))
 }
 
-// El estudiante puede volver a pedir la recomendación si se usó el respaldo.
+// Para cuando se usó el texto de respaldo
 export async function retryRecommendation(formData: FormData): Promise<void> {
   const student = await requireUser(['student'])
   const recommendationId = Number(formData.get('recommendationId'))

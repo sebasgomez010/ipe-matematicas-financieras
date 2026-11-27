@@ -34,7 +34,6 @@ export function AuthForm({ mode }: { mode: Mode }) {
 
     setLoading(false)
     if (result.error) {
-      // Se deja el error real en la consola del navegador (F12) para poder revisarlo.
       console.error('[auth]', result.error)
       setError(getAuthErrorMessage(mode, result.error))
       return
@@ -131,7 +130,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
   )
 }
 
-// Traduce el error de Better Auth a un mensaje claro para el usuario.
+// Mensajes de Better Auth en español
 function getAuthErrorMessage(mode: 'sign-in' | 'sign-up', error: { code?: string; status?: number; message?: string }) {
   const code = error.code ?? ''
 

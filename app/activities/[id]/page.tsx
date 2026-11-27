@@ -55,9 +55,7 @@ export default async function ActivityPage({ params }: { params: Promise<{ id: s
 
 type ActivityPageData = NonNullable<Awaited<ReturnType<typeof getActivityPageData>>>
 
-// -------------------------------------------------------------------------
-// Vista del docente: preguntas + resultados de los estudiantes
-// -------------------------------------------------------------------------
+// Vista del docente
 function TeacherView({ data }: { data: ActivityPageData }) {
   const { activity, questions } = data
   const results = data.results ?? []
@@ -148,9 +146,7 @@ function TeacherView({ data }: { data: ActivityPageData }) {
   )
 }
 
-// -------------------------------------------------------------------------
-// Vista del estudiante: resultado del último intento + resolver
-// -------------------------------------------------------------------------
+// Vista del estudiante
 function StudentView({ data }: { data: ActivityPageData }) {
   const { activity, questions } = data
   const student = data.student
@@ -166,19 +162,18 @@ function StudentView({ data }: { data: ActivityPageData }) {
 
   const { lastAttempt, lastAnswers, recommendation, history } = student
 
-  // Las evaluaciones solo se pueden presentar una vez.
   let canAttempt = true
   if (activity.type === 'evaluation' && history.length > 0) {
     canAttempt = false
   }
 
-  // Respuesta elegida por pregunta en el último intento: { idPregunta: opción }
+  // { idPregunta: opción elegida }
   const selectedByQuestion: Record<number, number> = {}
   for (const answer of lastAnswers) {
     selectedByQuestion[answer.questionId] = answer.selectedOption
   }
 
-  // Al cliente solo se le envía enunciado y opciones (no la respuesta correcta).
+  // No se manda la respuesta correcta al cliente
   const quizQuestions = questions.map((q) => ({ id: q.id, prompt: q.prompt, options: q.options }))
 
   return (

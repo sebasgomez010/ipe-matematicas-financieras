@@ -1,4 +1,4 @@
--- Preguntas de selección múltiple de cada actividad
+-- Preguntas
 CREATE TABLE IF NOT EXISTS "question" (
   "id"            SERIAL PRIMARY KEY,
   "activityId"    INTEGER NOT NULL REFERENCES "activity"("id") ON DELETE CASCADE,
@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS "question" (
 );
 CREATE INDEX IF NOT EXISTS "question_activity_idx" ON "question" ("activityId");
 
--- Intentos de un estudiante en una actividad
+-- Intentos
 CREATE TABLE IF NOT EXISTS "attempt" (
   "id"             SERIAL PRIMARY KEY,
   "activityId"     INTEGER NOT NULL REFERENCES "activity"("id") ON DELETE CASCADE,
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS "attempt" (
 CREATE INDEX IF NOT EXISTS "attempt_student_idx" ON "attempt" ("studentId");
 CREATE INDEX IF NOT EXISTS "attempt_activity_idx" ON "attempt" ("activityId");
 
--- Respuesta elegida en cada pregunta de un intento
+-- Respuestas de cada intento
 CREATE TABLE IF NOT EXISTS "attempt_answer" (
   "id"             SERIAL PRIMARY KEY,
   "attemptId"      INTEGER NOT NULL REFERENCES "attempt"("id") ON DELETE CASCADE,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS "attempt_answer" (
 );
 CREATE INDEX IF NOT EXISTS "attempt_answer_attempt_idx" ON "attempt_answer" ("attemptId");
 
--- Recomendaciones de refuerzo generadas por n8n + IA (o texto de respaldo)
+-- Recomendaciones de refuerzo
 CREATE TABLE IF NOT EXISTS "recommendation" (
   "id"           SERIAL PRIMARY KEY,
   "attemptId"    INTEGER NOT NULL UNIQUE REFERENCES "attempt"("id") ON DELETE CASCADE,

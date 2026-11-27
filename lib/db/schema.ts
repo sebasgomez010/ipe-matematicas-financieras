@@ -1,11 +1,10 @@
 import { boolean, integer, jsonb, pgTable, serial, text, timestamp, unique } from 'drizzle-orm/pg-core'
+import type { RecommendationVideo } from '@/lib/youtube'
 
 export type Role = 'student' | 'teacher' | 'admin'
 export type LearningStyle = 'ludico' | 'visual' | 'auditivo'
 export type ActivityType = 'activity' | 'evaluation'
-// pending  = se está pidiendo la recomendación a n8n
-// ready    = n8n/IA respondió correctamente
-// fallback = n8n falló o no está configurado; se guardó un texto de respaldo
+// fallback = n8n falló y se guardó el texto de respaldo
 export type RecommendationStatus = 'pending' | 'ready' | 'fallback'
 
 export const user = pgTable('user', {
@@ -91,13 +90,7 @@ export const activities = pgTable('activity', {
   createdAt: timestamp('createdAt').notNull().defaultNow(),
 })
 
-// ---------------------------------------------------------------------------
-// Fase 3: preguntas, intentos y respuestas
-// ---------------------------------------------------------------------------
-
-// Pregunta de selección múltiple dentro de una actividad.
-// `options` guarda las opciones como un arreglo de textos: ["12%", "15%", ...]
-// `correctOption` es la posición (0, 1, 2, 3) de la opción correcta.
+// correctOption es la posición (0-3) dentro de options
 export const questions = pgTable('question', {
   id: serial('id').primaryKey(),
   activityId: integer('activityId')
@@ -111,8 +104,6 @@ export const questions = pgTable('question', {
   createdAt: timestamp('createdAt').notNull().defaultNow(),
 })
 
-// Cada vez que un estudiante envía una actividad se crea un intento.
-// `score` es el porcentaje de 0 a 100.
 export const attempts = pgTable('attempt', {
   id: serial('id').primaryKey(),
   activityId: integer('activityId')
@@ -127,7 +118,6 @@ export const attempts = pgTable('attempt', {
   createdAt: timestamp('createdAt').notNull().defaultNow(),
 })
 
-// Respuesta que el estudiante eligió en cada pregunta de un intento.
 export const attemptAnswers = pgTable('attempt_answer', {
   id: serial('id').primaryKey(),
   attemptId: integer('attemptId')
@@ -140,11 +130,7 @@ export const attemptAnswers = pgTable('attempt_answer', {
   isCorrect: boolean('isCorrect').notNull(),
 })
 
-// ---------------------------------------------------------------------------
-// Fase 4: recomendaciones de refuerzo (n8n + IA)
-// ---------------------------------------------------------------------------
-
-// Un intento con nota baja genera como máximo una recomendación.
+// Máximo una por intento
 export const recommendations = pgTable('recommendation', {
   id: serial('id').primaryKey(),
   attemptId: integer('attemptId')
@@ -161,6 +147,8 @@ export const recommendations = pgTable('recommendation', {
   status: text('status').$type<RecommendationStatus>().notNull().default('pending'),
   content: text('content'),
   errorMessage: text('errorMessage'),
+  videos: jsonb('videos').$type<RecommendationVideo[]>(),
+  videoSearch: text('videoSearch'),
   createdAt: timestamp('createdAt').notNull().defaultNow(),
   updatedAt: timestamp('updatedAt').notNull().defaultNow(),
 })

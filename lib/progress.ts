@@ -1,7 +1,3 @@
-// Cálculo de indicadores de progreso (learning analytics descriptivos).
-// Este archivo NO toca la base de datos: recibe listas y devuelve resúmenes.
-// Ver pruebas en lib/progress.test.ts.
-
 export type ProgressActivity = {
   id: number
   topic: string | null
@@ -15,15 +11,15 @@ export type ProgressAttempt = {
 
 export type TopicProgress = {
   topic: string
-  totalActivities: number // actividades con preguntas en ese tema
-  completedActivities: number // actividades que el estudiante ya intentó
-  averageScore: number | null // promedio de la ÚLTIMA nota de cada actividad (null si no hay intentos)
+  totalActivities: number
+  completedActivities: number
+  averageScore: number | null // con la última nota de cada actividad
   totalAttempts: number
 }
 
 const NO_TOPIC = 'Sin tema'
 
-// Devuelve la última nota de cada actividad: { idActividad: nota }
+// { idActividad: última nota }
 export function getLatestScoreByActivity(attempts: ProgressAttempt[]): Record<number, number> {
   const latestDate: Record<number, number> = {}
   const latestScore: Record<number, number> = {}
@@ -41,18 +37,16 @@ export function getLatestScoreByActivity(attempts: ProgressAttempt[]): Record<nu
   return latestScore
 }
 
-// Agrupa las actividades por tema y calcula el avance de UN estudiante.
+// Progreso de un estudiante agrupado por tema
 export function summarizeByTopic(activities: ProgressActivity[], attempts: ProgressAttempt[]): TopicProgress[] {
   const latestScore = getLatestScoreByActivity(attempts)
 
-  // Contar intentos por actividad
   const attemptsPerActivity: Record<number, number> = {}
   for (const attempt of attempts) {
     const current = attemptsPerActivity[attempt.activityId] ?? 0
     attemptsPerActivity[attempt.activityId] = current + 1
   }
 
-  // Acumular por tema
   const byTopic: Record<string, { total: number; completed: number; scoreSum: number; attempts: number }> = {}
 
   for (const activity of activities) {
@@ -73,7 +67,6 @@ export function summarizeByTopic(activities: ProgressActivity[], attempts: Progr
     }
   }
 
-  // Convertir el objeto en una lista ordenada por nombre de tema
   const result: TopicProgress[] = []
   const topicNames = Object.keys(byTopic).sort()
 
@@ -96,7 +89,7 @@ export function summarizeByTopic(activities: ProgressActivity[], attempts: Progr
   return result
 }
 
-// Promedio general de un estudiante (promedio de la última nota de cada actividad).
+// Usa la última nota de cada actividad
 export function overallAverage(attempts: ProgressAttempt[]): number | null {
   const latestScore = getLatestScoreByActivity(attempts)
   const scores = Object.values(latestScore)

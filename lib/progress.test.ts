@@ -1,5 +1,3 @@
-// Pruebas unitarias de los indicadores de progreso.
-// Ejecutar con: pnpm test
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { getLatestScoreByActivity, overallAverage, summarizeByTopic } from './progress.ts'

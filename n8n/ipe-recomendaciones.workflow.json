@@ -27,7 +27,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Arma la petición para el modelo de IA a partir de lo que envía la plataforma IPE.\n// La plataforma NO envía nombre, correo ni identificación del estudiante.\n//\n// PROVEEDOR DE IA: cambia solo MODELO aquí y la URL del nodo \"Llamar IA\".\n//   Groq (gratis):  URL https://api.groq.com/openai/v1/chat/completions   MODELO 'openai/gpt-oss-120b'\n//   OpenAI (pago):  URL https://api.openai.com/v1/chat/completions        MODELO 'gpt-4o-mini'\nconst MODELO = 'openai/gpt-oss-120b';\n\nconst body = $json.body;\n\nconst estilos = {\n  visual: 'Aprende mejor con esquemas, tablas y líneas de tiempo. Usa una tabla o una línea de tiempo en texto.',\n  auditivo: 'Aprende mejor con explicaciones habladas paso a paso. Escribe como si lo explicaras en voz alta.',\n  ludico: 'Aprende mejor con retos. Termina con un mini reto numérico para que lo resuelva.',\n};\nconst estilo = estilos[body.learningStyle] || 'Estilo no definido: usa una explicación clara paso a paso.';\n\nconst fallas = (body.failedQuestions || [])\n  .map((q, i) =>\n    `${i + 1}. ${q.prompt}\\n   Respondió: ${q.selectedAnswer}\\n   Correcta: ${q.correctAnswer}\\n   Explicación del docente: ${q.explanation || 'N/A'}`)\n  .join('\\n');\n\nconst system = [\n  'Eres un tutor de Matemáticas Financieras para estudiantes universitarios en Colombia.',\n  'Escribe en español, con tono cercano y claro. Máximo 180 palabras.',\n  'Solo hablas del tema indicado; no inventes datos ni fórmulas fuera del programa.',\n  'No pongas calificaciones ni juicios sobre la persona.',\n  'Responde SOLO con JSON válido: {\"recommendation\": \"texto\"}.',\n].join(' ');\n\nconst user = [\n  `Tema: ${body.topic}`,\n  `Actividad: ${body.activityTitle} (${body.activityType === 'evaluation' ? 'evaluación' : 'actividad'})`,\n  `Puntaje obtenido: ${body.score}%`,\n  `Estilo de aprendizaje: ${estilo}`,\n  '',\n  'Preguntas que respondió mal:',\n  fallas || '(sin detalle)',\n  '',\n  'Escribe una recomendación de refuerzo: explica el concepto que falló, un ejemplo corto resuelto y qué repasar.',\n].join('\\n');\n\nreturn [{\n  json: {\n    requestId: body.requestId,\n    payload: {\n      model: MODELO,\n      temperature: 0.3,\n      max_tokens: 600,\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content: user },\n      ],\n    },\n  },\n}];"
+        "jsCode": "// Para cambiar de proveedor: cambiar MODELO y la URL del nodo \"Llamar IA\"\n//   Groq (gratis):  URL https://api.groq.com/openai/v1/chat/completions   MODELO 'openai/gpt-oss-120b'\n//   OpenAI (pago):  URL https://api.openai.com/v1/chat/completions        MODELO 'gpt-4o-mini'\nconst MODELO = 'openai/gpt-oss-120b';\n\nconst body = $json.body;\n\nconst estilos = {\n  visual: 'Aprende mejor con esquemas, tablas y líneas de tiempo. Usa una tabla o una línea de tiempo en texto.',\n  auditivo: 'Aprende mejor con explicaciones habladas paso a paso. Escribe como si lo explicaras en voz alta.',\n  ludico: 'Aprende mejor con retos. Termina con un mini reto numérico para que lo resuelva.',\n};\nconst estilo = estilos[body.learningStyle] || 'Estilo no definido: usa una explicación clara paso a paso.';\n\nconst fallas = (body.failedQuestions || [])\n  .map((q, i) =>\n    `${i + 1}. ${q.prompt}\\n   Respondió: ${q.selectedAnswer}\\n   Correcta: ${q.correctAnswer}\\n   Explicación del docente: ${q.explanation || 'N/A'}`)\n  .join('\\n');\n\nconst system = [\n  'Eres un tutor de Matemáticas Financieras para estudiantes universitarios en Colombia.',\n  'Escribe en español, con tono cercano y claro. Máximo 180 palabras.',\n  'Solo hablas del tema indicado; no inventes datos ni fórmulas fuera del programa.',\n  'No pongas calificaciones ni juicios sobre la persona.',\n  'Responde SOLO con JSON válido: {\"recommendation\": \"texto\", \"videoSearch\": \"búsqueda\"}.',\n  'En videoSearch escribe una búsqueda corta en español (3 a 6 palabras) para encontrar en YouTube un video que explique el concepto que falló. No escribas enlaces.',\n].join(' ');\n\nconst user = [\n  `Tema: ${body.topic}`,\n  `Actividad: ${body.activityTitle} (${body.activityType === 'evaluation' ? 'evaluación' : 'actividad'})`,\n  `Puntaje obtenido: ${body.score}%`,\n  `Estilo de aprendizaje: ${estilo}`,\n  '',\n  'Preguntas que respondió mal:',\n  fallas || '(sin detalle)',\n  '',\n  'Escribe una recomendación de refuerzo: explica el concepto que falló, un ejemplo corto resuelto y qué repasar.',\n  'Además propone la búsqueda para YouTube (videoSearch).',\n].join('\\n');\n\nreturn [{\n  json: {\n    requestId: body.requestId,\n    payload: {\n      model: MODELO,\n      temperature: 0.3,\n      max_tokens: 600,\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content: user },\n      ],\n    },\n  },\n}];"
       },
       "id": "a2",
       "name": "Armar prompt",
@@ -69,7 +69,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Valida la respuesta del modelo antes de devolverla a la plataforma.\n// Si algo viene mal, devuelve recommendation = null y la plataforma usa su texto de respaldo.\nconst content = $json.choices?.[0]?.message?.content;\n\nif (typeof content !== 'string' || content.trim() === '') {\n  return [{ json: { recommendation: null, error: 'La IA no respondió (revisa la pestaña Executions)' } }];\n}\n\n// Lo normal: el modelo responde {\"recommendation\": \"...\"}.\n// Si no respondió JSON válido, usamos el texto tal cual.\nlet recommendation = content.trim();\ntry {\n  const parsed = JSON.parse(content);\n  if (typeof parsed.recommendation === 'string') {\n    recommendation = parsed.recommendation.trim();\n  }\n} catch (error) {\n  // no era JSON: nos quedamos con el texto\n}\n\nif (recommendation.length < 20) {\n  return [{ json: { recommendation: null, error: 'Respuesta de IA demasiado corta' } }];\n}\n\nreturn [{ json: { recommendation: recommendation.slice(0, 4000) } }];"
+        "jsCode": "// Si algo sale mal se devuelve recommendation = null y la app usa el respaldo\nconst topic = $('Webhook IPE').first().json.body.topic || 'matemáticas financieras';\nconst defaultSearch = `${topic} matemáticas financieras ejercicio resuelto`;\n\nconst content = $json.choices?.[0]?.message?.content;\n\nif (typeof content !== 'string' || content.trim() === '') {\n  return [{ json: { recommendation: null, videoSearch: defaultSearch, error: 'La IA no respondió (revisa la pestaña Executions)' } }];\n}\n\n// Si no viene en JSON se usa el texto tal cual\nlet recommendation = content.trim();\nlet videoSearch = defaultSearch;\ntry {\n  const parsed = JSON.parse(content);\n  if (typeof parsed.recommendation === 'string') {\n    recommendation = parsed.recommendation.trim();\n  }\n  if (typeof parsed.videoSearch === 'string' && parsed.videoSearch.trim().length >= 3) {\n    videoSearch = parsed.videoSearch.trim().slice(0, 100);\n  }\n} catch (error) {\n  // no era JSON\n}\n\nif (recommendation.length < 20) {\n  return [{ json: { recommendation: null, videoSearch, error: 'Respuesta de IA demasiado corta' } }];\n}\n\nreturn [{ json: { recommendation: recommendation.slice(0, 4000), videoSearch } }];"
       },
       "id": "a4",
       "name": "Validar respuesta",
@@ -79,6 +79,78 @@
         720,
         0
       ]
+    },
+    {
+      "id": "a6",
+      "name": "Buscar en YouTube",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "",
+          "name": "YouTube API key (key)"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/youtube/v3/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "part",
+              "value": "snippet"
+            },
+            {
+              "name": "type",
+              "value": "video"
+            },
+            {
+              "name": "maxResults",
+              "value": "3"
+            },
+            {
+              "name": "q",
+              "value": "={{ $json.videoSearch }}"
+            },
+            {
+              "name": "relevanceLanguage",
+              "value": "es"
+            },
+            {
+              "name": "videoEmbeddable",
+              "value": "true"
+            },
+            {
+              "name": "safeSearch",
+              "value": "strict"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 8000
+        }
+      }
+    },
+    {
+      "id": "a7",
+      "name": "Armar respuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Si YouTube falla se responde igual, sin videos\nconst validated = $('Validar respuesta').first().json;\n\n// Los títulos vienen con entidades HTML (&#39; &quot; &amp;)\nfunction decode(text) {\n  return String(text || '')\n    .replace(/&#39;/g, \"'\")\n    .replace(/&quot;/g, '\"')\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/&amp;/g, '&');\n}\n\nconst videos = [];\nconst items = Array.isArray($json.items) ? $json.items : [];\nfor (const item of items) {\n  const id = item?.id?.videoId;\n  if (typeof id !== 'string') continue;\n  videos.push({\n    id: id,\n    title: decode(item.snippet?.title),\n    channel: decode(item.snippet?.channelTitle),\n  });\n}\n\nreturn [{\n  json: {\n    recommendation: validated.recommendation,\n    videoSearch: validated.videoSearch,\n    videos: videos,\n    error: validated.error,\n  },\n}];"
+      }
     },
     {
       "parameters": {
@@ -91,7 +163,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        960,
+        1440,
         0
       ]
     }
@@ -131,6 +203,28 @@
       ]
     },
     "Validar respuesta": {
+      "main": [
+        [
+          {
+            "node": "Buscar en YouTube",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar en YouTube": {
+      "main": [
+        [
+          {
+            "node": "Armar respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar respuesta": {
       "main": [
         [
           {

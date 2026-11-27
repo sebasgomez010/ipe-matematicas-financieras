@@ -1,13 +1,9 @@
-// Calificación automática de una actividad.
-// Este archivo NO toca la base de datos: solo recibe datos y devuelve un resultado.
-// Así se puede probar fácilmente con pruebas unitarias (ver lib/grading.test.ts).
-
 export type GradableQuestion = {
   id: number
   correctOption: number
 }
 
-// Respuestas del estudiante: { idPregunta: posiciónElegida }
+// { idPregunta: posiciónElegida }
 export type StudentAnswers = Record<number, number>
 
 export type GradedAnswer = {
@@ -20,10 +16,9 @@ export type GradeResult = {
   answers: GradedAnswer[]
   correctCount: number
   totalQuestions: number
-  score: number // porcentaje de 0 a 100
+  score: number // 0 a 100
 }
 
-// Revisa que el estudiante haya respondido todas las preguntas.
 export function findUnansweredQuestions(questions: GradableQuestion[], answers: StudentAnswers): number[] {
   const missing: number[] = []
 
@@ -37,7 +32,6 @@ export function findUnansweredQuestions(questions: GradableQuestion[], answers: 
   return missing
 }
 
-// Compara cada respuesta con la opción correcta y calcula la nota.
 export function gradeAnswers(questions: GradableQuestion[], answers: StudentAnswers): GradeResult {
   const graded: GradedAnswer[] = []
   let correctCount = 0
